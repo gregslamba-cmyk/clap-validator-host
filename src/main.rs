@@ -344,11 +344,24 @@ fn query_port_channel_counts(
     plugin: *const clap_plugin,
     ports_ext: *const clap_plugin_audio_ports,
 ) -> (Vec<u32>, Vec<u32>) {
-    let get_port = unsafe { (*ports_ext).get.expect("port get missing") };
+    // SAFETY: `ports_ext.get` è un callback obbligatorio per l'estensione audio-ports CLAP.
+    let get_port_fn = unsafe { (*ports_ext).get };
+    if get_port_fn.is_none() {
+        return (Vec::new(), Vec::new());
+    }
+    let get_port = get_port_fn.unwrap();
+    
     let mut in_counts = Vec::new();
     let mut out_counts = Vec::new();
-    let in_count = unsafe { (*ports_ext).count.expect("port count missing")(plugin, true) };
-    let out_count = unsafe { (*ports_ext).count.expect("port count missing")(plugin, false) };
+    
+    // SAFETY: `ports_ext.count` è un callback obbligatorio per l'estensione audio-ports CLAP.
+    let count_fn = unsafe { (*ports_ext).count };
+    if count_fn.is_none() {
+        return (Vec::new(), Vec::new());
+    }
+    let count_fn = count_fn.unwrap();
+    let in_count = unsafe { count_fn(plugin, true) };
+    let out_count = unsafe { count_fn(plugin, false) };
     for idx in 0..in_count {
         let mut info = empty_audio_port_info();
         if unsafe { get_port(plugin, idx, true, &mut info) } {
@@ -510,7 +523,11 @@ fn run_reference_matching(
     report_lines.push(String::new());
 
     for path in paths {
-        let plugin_name = path.file_stem().unwrap().to_string_lossy().replace("lib", "");
+        // Sostituzione del `.unwrap()` con un controllo esplicito di nullità.
+        let plugin_name = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().replace("lib", ""))
+            .unwrap_or_default();
         let comparisons: Vec<ProfileComparisonResult> = Vec::new();
         let score = compute_overall_match_score(&comparisons);
         let passes = score < 0.5;
@@ -605,7 +622,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut all_rows: Vec<(&str, Vec<ValidationRow>)> = Vec::new();
     for path in &paths {
-        let plugin_name = path.file_stem().unwrap().to_string_lossy().replace("lib", "");
+        // Sostituzione del `.unwrap()` con un controllo esplicito di nullità.
+        let plugin_name = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().replace("lib", ""))
+            .unwrap_or_default();
         println!("Validating plugin: {plugin_name}");
         match run_extended_validation(path, &plugin_name) {
             Ok(rows) => {
@@ -782,9 +803,12 @@ fn extension<T: Copy>(
     plugin: *const clap_plugin,
     id: *const c_char,
 ) -> Result<T, Box<dyn std::error::Error>> {
-    let ext = unsafe {
-        (*plugin).get_extension.expect("plugin get_extension callback missing")(plugin, id)
-    };
+    // SAFETY: `plugin.get_extension` è un callback obbligatorio del contratto clap_plugin.
+    let get_extension_fn = unsafe { (*plugin).get_extension };
+    if get_extension_fn.is_none() {
+        return Err("plugin get_extension callback missing".into());
+    }
+    let ext = unsafe { get_extension_fn.unwrap()(plugin, id) };
     if ext.is_null() {
         return Err(format!("plugin does not expose extension {id:?}").into());
     }
