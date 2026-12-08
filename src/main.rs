@@ -103,7 +103,7 @@ fn thd_percent_full(samples: &[f64], fundamental_hz: f64, sample_rate: f64) -> S
     }
 }
 
-fn db_to_linear(db: f64) -> f64 { (db / 20.0).exp2() }
+fn db_to_linear(db: f64) -> f64 { 10.0_f64.powf(db / 20.0) }
 #[allow(dead_code)]
 fn linear_to_db(lin: f64) -> f64 { if lin <= 0.0 { -200.0 } else { 20.0 * lin.log10() } }
 
